@@ -216,51 +216,59 @@ def job(source, title, company, url, location="", salary="", date=""):
 # sources — each returns a list of job dicts; each is defensively wrapped
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _get(session, url, **kwargs):
+    # Reuse connections, but keep each query cookie-independent as with requests.get.
+    session.cookies.clear()
+    return session.get(url, **kwargs)
+
 def src_remotive():
     out = []
-    for term in ["machine learning", "data science", "ai engineer",
-                 "data analyst", "llm", "nlp",
-                 # support/sales track
-                 "customer support", "technical support", "sales development"]:
-        r = requests.get("https://remotive.com/api/remote-jobs",
-                         params={"search": term, "limit": 60},
-                         headers=UA, timeout=TIMEOUT)
-        for j in r.json().get("jobs", []):
-            out.append(job("Remotive", j.get("title"), j.get("company_name"),
-                           j.get("url"), j.get("candidate_required_location", ""),
-                           "", (j.get("publication_date") or "")[:10]))
+    with requests.Session() as session:
+        for term in ["machine learning", "data science", "ai engineer",
+                     "data analyst", "llm", "nlp",
+                     # support/sales track
+                     "customer support", "technical support", "sales development"]:
+            r = _get(session, "https://remotive.com/api/remote-jobs",
+                             params={"search": term, "limit": 60},
+                             headers=UA, timeout=TIMEOUT)
+            for j in r.json().get("jobs", []):
+                out.append(job("Remotive", j.get("title"), j.get("company_name"),
+                               j.get("url"), j.get("candidate_required_location", ""),
+                               "", (j.get("publication_date") or "")[:10]))
     return out
 
 def src_remoteok():
     out = []
-    for tag in ["machine-learning", "ai", "data-science", "data-analyst",
-                "python", "nlp", "llm",
-                # support/sales track
-                "customer-support", "support", "sales"]:
-        r = requests.get(f"https://remoteok.com/api?tag={tag}", headers=UA, timeout=TIMEOUT)
-        data = r.json()
-        for j in data[1:]:
-            out.append(job("RemoteOK", j.get("position"), j.get("company"),
-                           j.get("url"), j.get("location", ""),
-                           "", j.get("epoch") or (j.get("date") or "")[:10]))
+    with requests.Session() as session:
+        for tag in ["machine-learning", "ai", "data-science", "data-analyst",
+                    "python", "nlp", "llm",
+                    # support/sales track
+                    "customer-support", "support", "sales"]:
+            r = _get(session, f"https://remoteok.com/api?tag={tag}", headers=UA, timeout=TIMEOUT)
+            data = r.json()
+            for j in data[1:]:
+                out.append(job("RemoteOK", j.get("position"), j.get("company"),
+                               j.get("url"), j.get("location", ""),
+                               "", j.get("epoch") or (j.get("date") or "")[:10]))
     return out
 
 def src_himalayas():
     out = []
-    for off in range(0, 400, 100):
-        r = requests.get("https://himalayas.app/jobs/api",
-                         params={"limit": 100, "offset": off}, headers=UA, timeout=TIMEOUT)
-        js = r.json().get("jobs", [])
-        if not js:
-            break
-        for j in js:
-            loc = j.get("locationRestrictions", "")
-            if isinstance(loc, list):
-                loc = ", ".join(str(x) for x in loc)
-            loc = str(loc).strip("[]'\"")
-            out.append(job("Himalayas", j.get("title"), j.get("companyName"),
-                           j.get("applicationLink"), loc, "",
-                           j.get("pubDate")))
+    with requests.Session() as session:
+        for off in range(0, 400, 100):
+            r = _get(session, "https://himalayas.app/jobs/api",
+                             params={"limit": 100, "offset": off}, headers=UA, timeout=TIMEOUT)
+            js = r.json().get("jobs", [])
+            if not js:
+                break
+            for j in js:
+                loc = j.get("locationRestrictions", "")
+                if isinstance(loc, list):
+                    loc = ", ".join(str(x) for x in loc)
+                loc = str(loc).strip("[]'\"")
+                out.append(job("Himalayas", j.get("title"), j.get("companyName"),
+                               j.get("applicationLink"), loc, "",
+                               j.get("pubDate")))
     return out
 
 def src_tether():
@@ -279,25 +287,26 @@ def src_tether():
 
 def src_greenhouse():
     out = []
-    for token, name in GREENHOUSE.items():
-        try:
-            data = None
-            for attempt in range(2):
-                r = requests.get(
-                    f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs",
-                    headers=UA, timeout=TIMEOUT)
-                try:
-                    data = r.json()
-                    break
-                except Exception:
-                    continue
-            for j in (data or {}).get("jobs", []):
-                out.append(job(name, j.get("title"), name,
-                               j.get("absolute_url"),
-                               j.get("location", {}).get("name", ""), "",
-                               j.get("first_published") or j.get("updated_at")))
-        except Exception as e:
-            print(f"  [greenhouse:{token}] {e}", file=sys.stderr)
+    with requests.Session() as session:
+        for token, name in GREENHOUSE.items():
+            try:
+                data = None
+                for attempt in range(2):
+                    r = _get(session,
+                        f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs",
+                        headers=UA, timeout=TIMEOUT)
+                    try:
+                        data = r.json()
+                        break
+                    except Exception:
+                        continue
+                for j in (data or {}).get("jobs", []):
+                    out.append(job(name, j.get("title"), name,
+                                   j.get("absolute_url"),
+                                   j.get("location", {}).get("name", ""), "",
+                                   j.get("first_published") or j.get("updated_at")))
+            except Exception as e:
+                print(f"  [greenhouse:{token}] {e}", file=sys.stderr)
     return out
 
 def src_lever():
@@ -317,19 +326,20 @@ def src_lever():
 
 def src_ashby():
     out = []
-    for token, name in ASHBY.items():
-        try:
-            r = requests.get(
-                f"https://api.ashbyhq.com/posting-api/job-board/{token}",
-                headers=UA, timeout=TIMEOUT)
-            for j in r.json().get("jobs", []):
-                loc = j.get("location", "")
-                if j.get("isRemote"):
-                    loc += " remote"
-                out.append(job(name, j.get("title"), name, j.get("jobUrl"), loc,
-                               "", j.get("publishedAt")))
-        except Exception as e:
-            print(f"  [ashby:{token}] {e}", file=sys.stderr)
+    with requests.Session() as session:
+        for token, name in ASHBY.items():
+            try:
+                r = _get(session,
+                    f"https://api.ashbyhq.com/posting-api/job-board/{token}",
+                    headers=UA, timeout=TIMEOUT)
+                for j in r.json().get("jobs", []):
+                    loc = j.get("location", "")
+                    if j.get("isRemote"):
+                        loc += " remote"
+                    out.append(job(name, j.get("title"), name, j.get("jobUrl"), loc,
+                                   "", j.get("publishedAt")))
+            except Exception as e:
+                print(f"  [ashby:{token}] {e}", file=sys.stderr)
     return out
 
 def src_web3career():
