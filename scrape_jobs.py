@@ -400,8 +400,10 @@ def classify(j):
     term = match_term(j["title"], INCLUDE, EXCLUDE)
     if term:
         return "ml", term
+    if j["age_days"] is None or j["age_days"] > SUPPORT_FRESH_DAYS:
+        return None, None
     term = match_term(j["title"], SUPPORT_INCLUDE, SUPPORT_EXCLUDE)
-    if term and j["age_days"] is not None and j["age_days"] <= SUPPORT_FRESH_DAYS:
+    if term:
         return "support", term
     return None, None
 
@@ -409,9 +411,10 @@ def collect():
     all_jobs = {}
     for name, fn in SOURCES:
         try:
-            got = fn()
-            kept = 0
-            for j in got:
+            pulled = kept = 0
+            # Release each source's list before the next adapter allocates its own.
+            for j in fn():
+                pulled += 1
                 if not j["url"]:
                     continue
                 track, term = classify(j)
@@ -420,7 +423,7 @@ def collect():
                 j["track"], j["why"] = track, term
                 all_jobs[j["url"]] = j
                 kept += 1
-            print(f"[{name}] pulled {len(got)}, matched {kept}")
+            print(f"[{name}] pulled {pulled}, matched {kept}")
         except Exception as e:
             print(f"[{name}] FAILED: {e}", file=sys.stderr)
     return list(all_jobs.values())
